@@ -36,7 +36,6 @@ enriched as(
     when status_code like '2%' then 'success_2xx'
     when status_code like '3%' then 'redirect_3xx'
     when status_code like '4%' then 'client_error_4xx'
-    when status_code like '5%' then  'server_error_5xx'
     else 'other_status'
     end as status_code_category,
     response_time_ms,
