@@ -62,3 +62,68 @@ KAFKA_API_SECRET=your_api_secret_here
 <img width="1917" height="871" alt="Screenshot 2026-11-29 111912" src="https://github.com/user-attachments/assets/53f6275f-5b96-40e6-8917-e5b2f22daf22" />
 <img width="1902" height="898" alt="Screenshot 2026-11-29 111850" src="https://github.com/user-attachments/assets/6f71065b-e43d-4b7d-b27b-3c1e826a8c09" />
 
+
+
+
+# 🏗️ Snowflake Infrastructure as Code (Terraform)
+
+This directory contains the Infrastructure as Code (IaC) configuration to provision and manage Snowflake resources for the SecOps Data Pipeline. 
+
+By leveraging **Terraform** and **Terraform Cloud**, we eliminate manual configurations in the Snowflake UI, ensuring a reproducible, version-controlled, and automated data warehouse environment.
+
+## 📸 Proof of Automation
+- **Terraform Cloud Workspace:** Successfully integrated with GitHub for VCS-driven workflows.
+- **Run History:** Multiple successful `plan` and `apply` runs triggered automatically via Git commits.
+- **Resources Created:** `SECOPS_WH` (Warehouse), `SECOPS_DB` (Database), and `RAW` (Schema).
+
+---
+
+## 🏗️ Provisioned Snowflake Resources
+
+The `main.tf` file declares the foundational architecture required to ingest data from Kafka:
+
+1. **Snowflake Warehouse (`SECOPS_WH`)**
+   - **Size:** `X-SMALL` (Optimized for cost since this is a streaming ingestion pipeline).
+   - **Auto-Suspend:** `300 seconds` (Suspends automatically when idle to save credits).
+   - **Initially Suspended:** `true` (Prevents unnecessary compute costs upon creation).
+
+2. **Snowflake Database (`SECOPS_DB`)**
+   - Central repository for all SecOps network logs and analytical models.
+   - Comment: *"Database for real-time Kafka network security logs and analytics"*.
+
+3. **Snowflake Schema (`RAW`)**
+   - The landing zone for the raw JSON data streaming in from Confluent Cloud Kafka.
+   - Isolating raw data ensures that transformations (via dbt) don't impact raw ingestion.
+
+---
+
+## 🧠 Technical Highlights (How Problems are Solved)
+
+### 1. The Problem of Manual Infrastructure
+*   **Problem:** Manually clicking through the Snowflake UI to create warehouses, databases, and schemas is error-prone, slow, and hard to replicate across Dev/Prod environments.
+*   **Solution:** Using Terraform to define the desired state. If a resource is accidentally deleted, running `terraform apply` will recreate it exactly as it was.
+
+### 2. Cost Optimization
+*   **Problem:** Snowflake credits are expensive. If a warehouse is left running, it drains the budget.
+*   **Solution:** The `auto_suspend` is explicitly set to `300` seconds, and `initially_suspended` is `true`. This guarantees that the warehouse only runs when queries are actively being executed.
+
+### 3. Secure State Management & CI/CD
+*   **Problem:** Local `.tfstate` files can be lost or corrupted, and storing passwords locally is a security risk.
+*   **Solution:** Integrated with **Terraform Cloud** (`providers.tf`). The state is securely stored in the cloud, and all sensitive variables (like `snowflake_password`) are marked as `sensitive = true` and injected via Terraform Cloud variables, not hardcoded.
+
+---
+
+## 📂 File Structure
+
+```text
+terraform/
+├── main.tf          # Core resource definitions (DB, Schema, Warehouse)
+├── providers.tf     # Terraform Cloud config and Snowflake provider requirements
+├── variables.tf     # Input variables for Snowflake credentials
+└── .gitignore       # Ensures sensitive files and state are not pushed to Git
+
+```
+
+<img width="1917" height="907" alt="Screenshot 2026-11-29 113243" src="https://github.com/user-attachments/assets/db98898c-444e-4801-b55f-72c6a57234e4" />
+<img width="1911" height="811" alt="Screenshot 2026-11-29 113025" src="https://github.com/user-attachments/assets/3399a735-c6f6-47e2-8aa9-6f897deee2e1" />
+<img width="1915" height="817" alt="Screenshot 2026-11-29 112945" src="https://github.com/user-attachments/assets/689ef7d7-d8c2-4a67-8fe7-57b736487080" />
