@@ -185,3 +185,6 @@ Originally designed to run on Prefect Cloud, the orchestration layer was success
 │       └── secops_pipeline.yml   # GitHub Actions CI/CD definition
 └── requirements.txt              # prefect, confluent-kafka, snowflake-connector-python
 ```
+
+<img width="1905" height="882" alt="Screenshot 2026-11-29 120749" src="https://github.com/user-attachments/assets/376148ae-5574-4d0d-a570-bde59d85371c" />
+<img width="1903" height="885" alt="Screenshot 2026-11-29 113703" src="https://github.com/user-attachments/assets/4a794a67-7fd6-4b57-bd04-d83bd4a85a16" />
