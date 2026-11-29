@@ -299,3 +299,15 @@ dbt build --full-refresh
 # Run only specific models (e.g., anomaly features)
 dbt run --select marts_secops_minutes_anomaly_faetures
 ```
+
+
+
+<img width="1872" height="887" alt="Screenshot 2026-11-29 130607" src="https://github.com/user-attachments/assets/cc60dc46-7bab-4191-a602-c98ae63cb234" />
+
+
+
+
+https://github.com/user-attachments/assets/5fa26bf9-75e2-40ab-962a-47aa94cfdb65
+
+
+
