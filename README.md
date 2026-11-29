@@ -127,3 +127,61 @@ terraform/
 <img width="1917" height="907" alt="Screenshot 2026-11-29 113243" src="https://github.com/user-attachments/assets/db98898c-444e-4801-b55f-72c6a57234e4" />
 <img width="1911" height="811" alt="Screenshot 2026-11-29 113025" src="https://github.com/user-attachments/assets/3399a735-c6f6-47e2-8aa9-6f897deee2e1" />
 <img width="1915" height="817" alt="Screenshot 2026-11-29 112945" src="https://github.com/user-attachments/assets/689ef7d7-d8c2-4a67-8fe7-57b736487080" />
+
+
+
+# ⚡ SecOps Data Orchestration: Kafka to Snowflake Pipeline
+
+This module contains the orchestration logic to extract real-time network security logs from **Confluent Cloud Kafka** and load them into the **Snowflake RAW layer**. 
+
+Originally designed to run on Prefect Cloud, the orchestration layer was successfully migrated to **GitHub Actions** to overcome cloud environment limitations (IMDS token resolution failures) and achieve a highly reliable, zero-cost, scheduled ETL pipeline.
+
+---
+
+## 📸 Proof of Execution
+- **Orchestration:** Automated runs via GitHub Actions (Scheduled every 30 mins).
+- **Throughput:** Successfully consuming and loading **100,000 micro-batch records** per run.
+- **Data Integrity:** Kafka offsets are strictly committed *only after* Snowflake transactions succeed.
+
+---
+
+## 🧠 Engineering Challenges & Solutions
+
+### 1. The Prefect Cloud to GitHub Actions Migration
+*   **The Problem:** The pipeline was initially orchestrated using Prefect Cloud. However, during execution, the runner faced a critical failure: `FailedToLoadToken (ServiceError: TokenError)`. The Prefect agent running in the cloud environment could not resolve the IMDS session token, causing authentication failures and pipeline crashes.
+*   **The Solution:** We decoupled the pipeline from Prefect Cloud and migrated the orchestration to **GitHub Actions**. We retained the `@flow` and `@task` decorators for local logging and structure, but utilized GitHub Actions' robust `cron` scheduling. This eliminated cloud-proxy authentication issues and provided a transparent, easily debuggable CI/CD workflow.
+
+### 2. Exactly-Once / At-Least-Once Delivery (Zero Data Loss)
+*   **The Problem:** If Kafka commits the message offset *before* Snowflake successfully writes the data, and the Snowflake connection drops, that data is lost forever.
+*   **The Solution:** In `secops_pipeline_flow.py`, we configured `enable.auto.commit: False`. The script consumes a batch of up to 100,000 messages, writes them to Snowflake via a single `executemany` transaction, and **only then** manually commits the Kafka offsets using `consumer.commit(asynchronous=False)`. If Snowflake fails, the Kafka offsets are not committed, ensuring the next run picks up the exact same data.
+
+### 3. Environment-Agnostic Secret Management
+*   **The Problem:** Prefect uses Blocks for secrets, while GitHub Actions uses Environment Variables. Hardcoding logic for one breaks the other.
+*   **The Solution:** The `get_secret_value()` helper function provides a fallback mechanism. It first attempts to load the secret from Prefect (`Secret.load()`), and if it fails (like in GitHub Actions), it gracefully falls back to `os.environ`. This makes the code fully portable across any environment.
+
+### 4. High-Volume Micro-Batching
+*   **The Problem:** Streaming millions of records row-by-row to Snowflake is slow and expensive (high compute credit usage).
+*   **The Solution:** The `consume_kafka_batch` task aggregates data into batches of 100,000 messages. It then uses `executemany` and Snowflake's `PARSE_JSON` function to bulk-insert the JSON payloads into the `VARIANT` column. This drastically reduces query compilation time and warehouse compute costs.
+
+---
+
+## 🏗️ Pipeline Architecture
+
+1. **Extract:** `consume_kafka_batch` connects to Confluent Cloud using SASL/SSL, polls up to 100k messages, and enriches them with Kafka metadata (partition, offset, ingestion timestamp).
+2. **Transform (Light):** Converts raw byte strings to JSON dictionaries.
+3. **Load:** `load_to_snowflake` establishes a connection to Snowflake, ensures the RAW table exists, and bulk-inserts the data using `PARSE_JSON`.
+4. **Commit:** Kafka offsets are committed synchronously.
+5. **Schedule:** GitHub Actions triggers the `python flows/secops_pipeline_flow.py` script automatically every 30 minutes.
+
+---
+
+## 📂 File Structure
+
+```text
+├── flows/
+│   └── secops_pipeline_flow.py   # Core Prefect/Kafka/Snowflake logic
+├── .github/
+│   └── workflows/
+│       └── secops_pipeline.yml   # GitHub Actions CI/CD definition
+└── requirements.txt              # prefect, confluent-kafka, snowflake-connector-python
+```
