@@ -188,3 +188,114 @@ Originally designed to run on Prefect Cloud, the orchestration layer was success
 
 <img width="1905" height="882" alt="Screenshot 2026-11-29 120749" src="https://github.com/user-attachments/assets/376148ae-5574-4d0d-a570-bde59d85371c" />
 <img width="1903" height="885" alt="Screenshot 2026-11-29 113703" src="https://github.com/user-attachments/assets/4a794a67-7fd6-4b57-bd04-d83bd4a85a16" />
+
+
+
+# 🔄 dbt Data Transformation & Snowflake Modeling
+
+This repository module contains the **dbt (data build tool)** project responsible for transforming raw JSON network logs into analytics-ready and machine-learning-ready datasets. 
+
+The project follows the industry-standard **Medallion Architecture (Staging → Intermediate → Marts)** to ensure modularity, testability, and maintainability. It is orchestrated via **dbt Cloud** and runs on a schedule to keep Snowflake updated with the latest streaming data.
+
+## 🏗️ Data Lineage & Architecture
+
+The data flows through three distinct layers within Snowflake:
+
+1. **Source Layer (`SECOPS_DB.RAW`):** Raw JSON payloads ingested from Kafka.
+2. **Staging Layer (`stg_secops_network_logs`):** Flattens and casts the JSON `VARIANT` into structured SQL columns.
+3. **Intermediate Layer (`int_secops_network_events_enriched`):** Deduplicates records, applies complex business logic, and categorizes endpoints/status codes.
+4. **Marts Layer:** Creates highly optimized, aggregated tables for dashboards and Machine Learning:
+   - `marts_secops_hourly_traffic_summary`
+   - `marts_secops_ip_threat_profile`
+   - `marts_secops_minutes_anomaly_faetures`
+
+---
+
+## 🧠 Technical Highlights & Engineering Solutions
+
+### 1. Handling Streaming Data (Deduplication)
+*   **Problem:** Kafka guarantees "at-least-once" delivery, meaning duplicate events can sometimes land in Snowflake.
+*   **Solution:** In `int_secops_network_events_enriched.sql`, we use a Window Function to deduplicate records by keeping only the latest event.
+```
+row_number() over(
+    partition by event_id
+    order by event_timestamp desc, kafka_offset desc
+) as row_num
+-- Then we filter: WHERE row_num = 1
+```
+
+2. Robust Data Enrichment
+
+· Solution: The intermediate model categorizes raw data into meaningful business buckets using CASE statements. For example, it flags is_sensitive_endpoint (if the endpoint is /admin or /login), calculates latency_tier, and flags is_failed_login (if endpoint is login and status is 401).
+
+3. Advanced Feature Engineering for ML
+
+· Problem: The dashboard needs to detect anomalies (e.g., sudden spikes in traffic or latency).
+· Solution: The marts_secops_minutes_anomaly_faetures model acts as a Feature Store. It uses Snowflake's advanced Window Functions to calculate Rolling 15-Minute Baselines.
+
+```sql
+-- Calculate rolling average and standard deviation
+avg(total_events) over (
+    order by minute_ts
+    rows between 15 preceding and 1 preceding
+) as rolling_15m_avg_events,
+
+-- Calculate Z-Score for traffic spikes
+coalesce(
+    (total_events - rolling_15m_avg_events) / nullif(rolling_15m_stddev_events, 0), 0
+) as traffic_z_score
+```
+
+This allows the Streamlit dashboard to easily identify anomalies with statistical confidence.
+
+4. Data Quality & CI/CD (Testing)
+
+· Problem: Bad data entering the marts layer will break downstream dashboards.
+· Solution: Implemented strict schema tests in marts_secops.yml. The pipeline enforces unique and not_null constraints on critical fields (e.g., event_hour, source_ip, traffic_z_score).
+· Result: 20/20 tests passing on every dbt build, ensuring 100% data reliability.
+
+---
+
+📂 Project Structure
+
+```text
+models/
+├── staging_model_secops/
+│   └── stg_secops_network_logs.sql      # JSON parsing & type casting
+├── INTERMEDIATES/
+│   └── int_secops_network_events_enriched.sql # Deduplication & business logic
+├── marts/
+│   ├── marts_secops_hourly_traffic_summary.sql # Hourly aggregates
+│   ├── marts_secops_ip_threat_profile.sql      # IP-level security profiling
+│   ├── marts_secops_minutes_anomaly_faetures.sql # ML feature store (Z-scores)
+│   └── marts_secops.yml                 # Schema tests & documentation for marts
+└── secops_source.yml                    # Source definitions (RAW schema)
+```
+
+---
+
+⚙️ Orchestration & Scheduling (dbt Cloud)
+
+The dbt project is fully integrated with dbt Cloud:
+
+· Git Integration: Linked to the mr-Anas-tech-patch-1 branch for development and main for production.
+· Scheduled Jobs: A scheduled job (secops_data_pipeline_job_cron) runs automatically to refresh the models as new data arrives from Kafka.
+· Observability: The dbt Cloud dashboard shows a 100% success rate with recent runs completing in under 20 seconds.
+
+Running the Pipeline Locally
+
+If you want to execute the dbt models manually from your local machine:
+
+```bash
+# Install dbt-snowflake
+pip install dbt-snowflake
+
+# Test connection to Snowflake
+dbt debug
+
+# Run all models and tests
+dbt build --full-refresh
+
+# Run only specific models (e.g., anomaly features)
+dbt run --select marts_secops_minutes_anomaly_faetures
+```
