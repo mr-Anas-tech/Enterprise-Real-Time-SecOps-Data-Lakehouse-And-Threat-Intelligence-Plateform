@@ -55,8 +55,7 @@ Create a `.env` file in the root directory with the following Confluent Cloud cr
 KAFKA_BOOTSTRAP_SERVERS=pkc-xxxxxx.xxxxx.aws.confluent.cloud:9092
 KAFKA_API_KEY=your_api_key_here
 KAFKA_API_SECRET=your_api_secret_here
-
-
+```
 
 <img width="1876" height="868" alt="Screenshot 2026-11-29 111801" src="https://github.com/user-attachments/assets/1878231e-03c4-47cd-a4f3-a0031f7d0824" />
 <img width="1917" height="722" alt="Screenshot 2026-11-29 110215" src="https://github.com/user-attachments/assets/3a453e29-1be1-4ca7-b849-de05e991cc90" />
