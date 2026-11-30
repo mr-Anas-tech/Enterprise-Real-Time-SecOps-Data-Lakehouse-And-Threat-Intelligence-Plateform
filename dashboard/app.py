@@ -1,5 +1,7 @@
 import io
 import json
+import os
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -7,6 +9,12 @@ import plotly.graph_objects as go
 import requests
 import snowflake.connector
 import streamlit as st
+
+try:
+    import toml
+    TOML_AVAILABLE = True
+except ImportError:
+    TOML_AVAILABLE = False
 
 try:
     from sklearn.ensemble import IsolationForest
@@ -22,6 +30,9 @@ try:
     PPTX_AVAILABLE = True
 except ImportError:
     PPTX_AVAILABLE = False
+
+BASE_DIR = Path(__file__).resolve().parent
+BACKUP_DIR = BASE_DIR / "data" / "secops_backup"
 
 # ---------------------------------------------------------
 # 1. Page Config & Dark-Mode Theme (#000000 + Grey/Light-Blue)
@@ -181,18 +192,29 @@ def render_plain_note(what_it_shows: str, what_it_means: str):
 
 
 # ---------------------------------------------------------
-# 2. Snowflake Connection & Mart Loader
+# 2. Snowflake Connection & Mart Loader (with Parquet Fallback)
 # ---------------------------------------------------------
+def _read_secrets_dict() -> dict:
+    secrets_path = BASE_DIR / ".streamlit" / "secrets.toml"
+    if TOML_AVAILABLE and secrets_path.exists():
+        return toml.load(secrets_path)
+    return dict(st.secrets)
+
+
 def get_snowflake_connection():
-    sf = st.secrets["snowflake"]
-    return snowflake.connector.connect(
-        user=sf["user"],
-        password=sf["password"],
-        account=sf["account"],
-        warehouse=sf["warehouse"],
-        database=sf["database"],
-        schema=sf["schema"],
-    )
+    all_secrets = _read_secrets_dict()
+    sf = all_secrets["snowflake"]
+    conn_kwargs = {
+        "user": sf["user"],
+        "password": sf["password"],
+        "account": sf["account"],
+        "warehouse": sf["warehouse"],
+        "database": sf["database"],
+        "schema": sf["schema"],
+    }
+    if sf.get("role"):
+        conn_kwargs["role"] = sf["role"]
+    return snowflake.connector.connect(**conn_kwargs)
 
 
 def _clean_df(df: pd.DataFrame) -> pd.DataFrame:
@@ -204,31 +226,60 @@ def _clean_df(df: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_data(ttl=300)
 def load_secops_marts():
-    conn = get_snowflake_connection()
     try:
-        minute_df = pd.read_sql(
-            "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_MINUTES_ANOMALY_FAETURES",
-            conn,
-        )
-        hourly_df = pd.read_sql(
-            "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_HOURLY_TRAFFIC_SUMMARY",
-            conn,
-        )
-        ip_df = pd.read_sql(
-            "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_IP_THREAT_PROFILE",
-            conn,
-        )
-    finally:
-        conn.close()
+        conn = get_snowflake_connection()
+        try:
+            minute_df = pd.read_sql(
+                "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_MINUTES_ANOMALY_FAETURES",
+                conn,
+            )
+            hourly_df = pd.read_sql(
+                "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_HOURLY_TRAFFIC_SUMMARY",
+                conn,
+            )
+            ip_df = pd.read_sql(
+                "SELECT * FROM SECOPPS_DB.DBT_SECOPS.MARTS_SECOPS_IP_THREAT_PROFILE",
+                conn,
+            )
+        finally:
+            conn.close()
 
-    return _clean_df(minute_df), _clean_df(hourly_df), _clean_df(ip_df)
+        return (
+            _clean_df(minute_df),
+            _clean_df(hourly_df),
+            _clean_df(ip_df),
+            "Snowflake DB (Live)",
+        )
+    except Exception as sf_err:
+        minute_path = BACKUP_DIR / "minute_anomaly_backup.parquet"
+        hourly_path = BACKUP_DIR / "hourly_traffic_backup.parquet"
+        ip_path = BACKUP_DIR / "ip_threat_backup.parquet"
+
+        if minute_path.exists() and hourly_path.exists() and ip_path.exists():
+            return (
+                _clean_df(pd.read_parquet(minute_path)),
+                _clean_df(pd.read_parquet(hourly_path)),
+                _clean_df(pd.read_parquet(ip_path)),
+                "Parquet Backup (Offline)",
+            )
+        raise RuntimeError(
+            f"Snowflake connection failed ({sf_err}) and local Parquet backups were not found in {BACKUP_DIR}."
+        )
 
 
 # ---------------------------------------------------------
 # 3. AI Insights Generator (Groq + Rule Fallback) & PPTX Builder
 # ---------------------------------------------------------
+def _get_groq_api_key() -> str:
+    try:
+        all_secrets = _read_secrets_dict()
+        return str(all_secrets.get("GROQ_API_KEY", "")).strip()
+    except Exception:
+        return str(st.secrets.get("GROQ_API_KEY", "")).strip()
+
+
 def call_groq_chat(system_prompt: str, user_prompt: str, max_tokens: int = 450) -> str:
-    api_key = st.secrets.get("GROQ_API_KEY", "")
+    api_key = _get_groq_api_key()
     if not api_key:
         return ""
 
@@ -432,13 +483,12 @@ def build_secops_pptx(ctx: dict, page_summaries: dict) -> bytes:
 
 
 try:
-    minute_df, hourly_df, ip_df = load_secops_marts()
+    minute_df, hourly_df, ip_df, data_status = load_secops_marts()
     st.session_state["minute_df"] = minute_df
     st.session_state["hourly_df"] = hourly_df
     st.session_state["ip_df"] = ip_df
-    data_status = "Snowflake Live Marts Connected"
 except Exception as e:
-    st.error(f"Snowflake load error: {e}")
+    st.error(f"Data load error: {e}")
     st.stop()
 
 
@@ -508,7 +558,7 @@ with st.sidebar:
 
     st.divider()
     st.markdown("#### 🤖 SecOps AI Q&A (Groq)")
-    groq_ready = bool(st.secrets.get("GROQ_API_KEY", ""))
+    groq_ready = bool(_get_groq_api_key())
     st.markdown(
         f"""
         <div class="sidebar-ai-box">
