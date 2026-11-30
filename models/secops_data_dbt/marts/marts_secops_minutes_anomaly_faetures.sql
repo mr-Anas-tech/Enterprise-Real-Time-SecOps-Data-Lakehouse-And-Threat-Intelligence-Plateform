@@ -20,16 +20,14 @@ minute_agg as (
         round(count(*) / nullif(count(distinct source_ip), 0), 2) as avg_requests_per_ip,
 
         -- Security & Error Counts
-        count_if(status_code_category = '4xx_client_error') as error_4xx_count,
-        count_if(status_code_category = '5xx_server_error') as error_5xx_count,
+        count_if(status_code_category = 'client_error_4xx') as error_4xx_count,
         count_if(is_failed_login) as failed_login_count,
         count_if(is_sensitive_endpoint) as sensitive_endpoint_hits,
         count_if(is_admin_endpoint_hit) as admin_endpoint_hits,
         count_if(is_slow_response) as slow_response_count,
 
-        -- Normalized Ratios (ML models ke liye ideal)
+        -- Normalized Ratios 
         round(count_if(status_code_category = 'client_error_4xx') / nullif(count(*), 0), 4) as error_4xx_rate,
-        round(count_if(status_code_category = 'server_error_5xx') / nullif(count(*), 0), 4) as error_5xx_rate,
         round(count_if(is_failed_login) / nullif(count(*), 0), 4) as failed_login_rate,
         round(count_if(is_sensitive_endpoint) / nullif(count(*), 0), 4) as sensitive_endpoint_rate,
         round(count_if(is_slow_response) / nullif(count(*), 0), 4) as slow_response_rate,
