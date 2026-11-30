@@ -32,7 +32,7 @@ except ImportError:
     PPTX_AVAILABLE = False
 
 BASE_DIR = Path(__file__).resolve().parent
-BACKUP_DIR = BASE_DIR / "data" / "secops_backup"
+BACKUP_DIR = BASE_DIR.parent / "data" / "secops_backup"
 
 # ---------------------------------------------------------
 # 1. Page Config & Dark-Mode Theme (#000000 + Grey/Light-Blue)
