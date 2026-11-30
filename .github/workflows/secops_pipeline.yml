@@ -1,11 +1,11 @@
 name: Run SecOps Kafka to Snowflake Pipeline
 
-on:
+#on:
   workflow_dispatch: {}
-  schedule:
-    - cron: "*/30 * * * *"
+  #schedule:
+   # - cron: "*/30 * * * *"
 
-jobs:
+#jobs:
   run-pipeline:
     runs-on: ubuntu-latest
     steps:
