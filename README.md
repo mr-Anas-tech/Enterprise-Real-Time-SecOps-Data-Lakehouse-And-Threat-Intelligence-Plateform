@@ -494,4 +494,5 @@ Beyond data visualization, the Streamlit application was built with an "Analyst-
 *   **Engineering:** Overcame Streamlit's default white-theme limitations by injecting custom CSS for metric cards, chart backgrounds, and scrollbars. The palette (Black `#000000` with Cyan `#38bdf8`) mimics a professional SOC (Security Operations Center) monitor.
 
 
+<img width="1897" height="910" alt="Screenshot 2026-12-02 115129" src="https://github.com/user-attachments/assets/da6dc0f3-dd28-410a-985f-dc0ab2fd78cc" />
 
