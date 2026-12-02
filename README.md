@@ -311,3 +311,187 @@ https://github.com/user-attachments/assets/5fa26bf9-75e2-40ab-962a-47aa94cfdb65
 
 
 
+# 📊 Part 5: Data Analysis & Exploratory Insights
+
+To ensure the Streamlit dashboard logic was built on validated data, an extensive Exploratory Data Analysis (EDA) was performed using **Google Colab**. This phase involved connecting directly to Snowflake, running data quality checks (nulls and duplicates), and calculating baseline metrics before visualizing the data.
+
+Below is the detailed breakdown of the insights derived from each dashboard page.
+
+---
+
+## Page 1: Hourly Traffic Summary
+
+### 🎯 Objective
+To monitor the hourly volume of network traffic, understand the distribution of HTTP status codes, and analyze the impact of high traffic on server response times.
+
+### 🧪 Data Quality & Validation (Colab EDA)
+Before generating visualizations, the `hourly_df` was validated:
+*   **Duplicates:** `0` duplicates found.
+*   **Null Values:** `0` nulls found across critical columns (e.g., `success_2xx_count`, `failed_login_attempts_count`).
+*   **Baseline Statistics:** The dataset contains **211 hourly records** with an average of **63,535 events per hour**. The maximum traffic recorded in a single hour was **73,832 events**.
+
+### 📈 Key Findings & Chart Interpretations
+
+#### 1. Hourly Event Volume & Failed Login Intensity
+*   **What the Chart Shows:** A bar chart plotting `total_events` over time, where the color intensity represents `failed_login_attempts_count`. 
+*   **Interpretation:** There is a massive, sustained yellow block from Nov 23 to Nov 29. This indicates a **continuous high volume of failed logins** (averaging ~11,438 per hour) occurring concurrently with peak traffic (70k+ events). 
+*   **Security Implication:** The correlation between high traffic and high failed logins suggests sustained automated bot activity or a large-scale brute-force attack targeting the system during this period.
+
+#### 2. Traffic Volume vs. Average Server Response Time
+*   **What the Chart Shows:** A scatter plot correlating `total_events` (X-axis) with `avg_response_time_ms` (Y-axis), with bubble color representing `slow_response_count`.
+*   **Interpretation:** As traffic scales from 0 up to 70,000+ events, the average server response time remains remarkably stable, hovering around **240ms to 250ms** (with a max of ~254ms). The yellow clusters (high slow responses) appear at the far right (highest traffic).
+*   **Infrastructure Implication:** The server is handling high loads efficiently without exponential degradation in performance. However, the slight increase in latency (and slow response counts) at peak volumes indicates that the infrastructure is nearing its upper limits.
+
+#### 3. Hourly HTTP Status Breakdown (2xx vs 3xx vs 4xx)
+*   **What the Chart Shows:** A stacked bar chart visualizing the distribution of HTTP responses (Success 2xx, Redirect 3xx, Client Error 4xx).
+*   **Interpretation:** On average, **65.6% of requests are successful (2xx)**, while a significant **17.9% result in Client Errors (4xx)**. The visual shows a steady "green" band of 4xx errors that never disappears.
+*   **Security Implication:** The consistent 17.9% 4xx error rate perfectly aligns with the 17.9% failed login rate. This means unauthorized access attempts or bad requests are a constant baseline in the environment, not just isolated incidents.
+
+### 💡 Business Impact & Recommendations
+1.  **Rate Limiting:** Because failed logins consistently make up ~18% of all traffic, implementing strict rate limiting on the `/api/v1/login` endpoint is highly recommended to block brute-force bots.
+2.  **Auto-Scaling:** While the server is currently stable at 70k events/hour, the rising latency at peak loads suggests that a horizontal auto-scaling policy (adding more instances) should be triggered if traffic exceeds 75k events/hour.
+3.  **WAF (Web Application Firewall):** The persistent 4xx errors indicate automated probing. Deploying a WAF to block known malicious IPs at the edge would reduce the server's processing load.
+
+
+## Page 2: IP Threat Profile
+
+### 🎯 Objective
+To profile source IPs, identify the geographical origin of threats, and distinguish between normal users and automated attack bots based on their behavior (failed logins, sensitive endpoint targeting, and response times).
+
+### 🧪 Data Quality & Behavioral Insights (Colab EDA)
+The exploratory analysis of the IP dataset (`1,401` unique IPs) revealed a staggering anomaly in user behavior:
+*   **The Binary Behavior:** Out of 1,401 IPs, **1,146 IPs (81.8%)** had a 0% failed login rate, while **255 IPs (18.2%)** had a **100% failed login rate**. There were *zero* IPs in between.
+*   **Security Implication:** Real human users occasionally mistype passwords, resulting in a mix of successful and failed logins. A 100% failure rate is the definitive signature of an **automated brute-force script** or credential-stuffing bot.
+
+### 📈 Key Findings & Chart Interpretations
+
+#### 1. Top Countries by Total Requests & Failed Logins
+*   **What the Chart Shows:** A bar chart comparing total requests from different countries, with the color intensity representing failed logins.
+*   **Interpretation:** **Russia (RU)** completely dominates the chart. It accounts for 445 unique IPs and generates over **4 Million total requests**, resulting in over **2.4 Million failed logins**. In stark contrast, normal traffic from Germany, the US, Pakistan, China, and the UK generates 0 failed logins. 
+*   **Security Implication:** The attack is highly geo-located. The threat actors are likely operating from Russian IP ranges (specifically `185.220.101.x` subnets).
+
+#### 2. Top 15 High-Risk IPs (Failed Logins & Admin Hits)
+*   **What the Data Shows:** The top 15 IPs, all originating from Russia (e.g., `185.220.101.75`, `185.220.101.91`), each made around 9,000+ requests.
+*   **Interpretation:** **100% of their requests were failed logins.** Furthermore, their `admin_endpoint_hits` is `0`, but their `sensitive_endpoint_count` is exactly equal to their total requests. This means they are exclusively hammering the authentication endpoint (`/api/v1/login`) and ignoring the admin panels.
+
+#### 3. IP Threat Profile: Failed Logins vs. Avg Response Time
+*   **What the Chart Shows:** A scatter plot with Failed Logins on the X-axis and Average Response Time on the Y-axis.
+*   **Interpretation:** There is a massive cluster of normal IPs at `0` failed logins (with ~150ms response times). However, the malicious Russian IPs are clustered at the far right (~9,000 failed logins). 
+*   **Infrastructure Impact:** Notice how the malicious IPs have a much higher average response time (**~800ms to 900ms**). This is because the server is expending significant compute resources to process these millions of malicious authentication requests, causing artificial latency.
+
+#### 4. Admin Endpoint Hits vs. Sensitive Endpoint Ratio
+*   **What the Chart Shows:** Scatter plot comparing admin hits to the ratio of sensitive endpoints hit.
+*   **Interpretation:** The normal traffic hits admin routes. But there is a distinct outlier (the blue dot at 100% ratio, 0 admin hits) — this represents the Russian botnet. They are laser-focused on one target: the login API.
+
+### 💡 Business Impact & Recommendations
+1.  **Immediate IP Blocking (WAF/Firewall):** The `185.220.101.x` subnet must be immediately blocked at the firewall or Web Application Firewall (WAF) level. These are known malicious IPs (often associated with TOR exit nodes or compromised servers).
+2.  **Geo-Blocking Policy:** If the business has no legitimate users in Russia, implementing a geo-block for Russian IPs on the `/api/v1/login` endpoint will instantly eliminate 2.4 million malicious requests.
+3.  **CAPTCHA Implementation:** Because the attack relies on automated scripts, introducing a CAPTCHA (like reCAPTCHA v3) on the login page will break the bot's ability to authenticate.
+4.  **Infrastructure Cost Savings:** Blocking these IPs will significantly reduce server load, lower the average response time from 900ms back to ~150ms, and potentially save thousands of dollars in cloud compute/bandwidth costs.
+
+## Page 3: Minute Anomaly Features & Threat Engine
+
+### 🎯 Objective
+To move beyond hourly summaries and perform minute-by-minute anomaly detection. This page uses a custom rule-based threat engine and rolling 15-minute baselines to identify specific attack patterns (like Brute Force or Admin Recon) and detect sustained security incidents.
+
+### 🧪 Data Quality & Behavioral Insights (Colab EDA)
+The minute-level marts (`12,243` monitored minutes) revealed a very interesting correlation:
+*   **The Perfect Correlation:** The `failed_login_count` and `error_4xx_count` have the exact same mean (`197.14`), standard deviation (`40.69`), and max (`335`). 
+*   **Security Implication:** This mathematically proves that **100% of the 4xx client errors are occurring due to failed logins**. The attackers are not hitting broken links (404) or invalid endpoints; they are exclusively targeting the authentication API.
+
+### 📈 Key Findings & Chart Interpretations
+
+#### 1. Executive KPI Metrics
+*   **Monitored Minutes:** 12,243 minutes analyzed.
+*   **High Threat (≥85):** 34 minutes crossed the critical threat score of 85.
+*   **Sustained Episodes:** 32 distinct episodes (windows of consecutive high-threat minutes) were detected.
+*   **Peak Threat Score:** The highest risk minute scored a staggering **98.4/100**.
+*   **Max Traffic Spike:** Traffic spiked to **9.18x** above the 15-minute rolling baseline at its peak.
+
+#### 2. Attack Pattern Breakdown (Rule Engine)
+*   **What the Chart Shows:** A horizontal bar chart categorizing the minutes into specific attack signatures based on custom `CASE WHEN` logic.
+*   **Interpretation:** 
+    *   **Distributed Credential Stuffing (347 mins):** The dominant attack pattern. High failed-login rates and high unique IPs confirm a botnet attack.
+    *   **Stealth Admin Recon (135 mins):** Attackers probing admin endpoints (`/admin`) with low overall traffic to avoid detection.
+    *   **Latency / Resource Execution (8 mins):** Minutes where the server was severely overwhelmed.
+    *   **Targeted Brute Force (1 min):** A single IP hammering the login endpoint at a massive rate.
+
+#### 3. Threat Score & Incident Threshold (85)
+*   **What the Chart Shows:** A timeline where the combined threat score (based on login failure rate, admin hits, and spikes) is plotted against the 85-point threshold.
+*   **Interpretation:** There is a massive, sustained plateau of high threat scores starting from **Nov 23, 2026**. This indicates that the system was under a continuous, aggressive cyber-attack for days. Prior to Nov 23, there were brief spikes, but the attack became persistent and severe from Nov 23 onwards.
+
+#### 4. Events vs. Rolling 15m Average
+*   **What the Chart Shows:** Actual events per minute vs. the rolling 15-minute average.
+*   **Interpretation:** Before Nov 23, the system was handling roughly ~500 events/minute. On Nov 23, there is a distinct "step-up" in the baseline where traffic jumps to **~1100 events/minute**. This directly correlates with the start of the sustained credential stuffing attack seen in the Threat Score chart.
+
+#### 5. Top 10 Highest Threat Minutes & Sustained Episodes
+*   **What the Data Shows:** The highest threat minute occurred on `2026-11-18 15:08` (Score: 98.4). However, the "Sustained Episodes" table shows a continuous back-to-back attack on `2026-11-19 11:35` lasting 2 minutes with a peak score of 97.7.
+*   **Interpretation:** Single spikes (like 1 minute of resource execution) are bad, but the **Sustained Episodes (32 total)** are the real threat. They show the attacker's persistence and require immediate firewall intervention.
+
+### 💡 Business Impact & Recommendations
+1.  **Automated SIEM Alerts:** The dashboard proves that `failed_login_count` is the primary driver of threat. An automated alert should be sent to the SOC (Security Operations Center) if the threat score stays above 85 for more than 3 consecutive minutes.
+2.  **Dynamic Rate Limiting:** Since the rolling average clearly shows a step-up from 500 to 1100 events/min (due to bots), the API Gateway should be configured to automatically throttle traffic when the `traffic_spike_ratio` exceeds 2.0x.
+3.  **Honeypots for Recon:** The "Stealth Admin Recon" pattern (135 mins) shows attackers are probing `/admin` routes. Deploying a honeypot on the admin endpoints will allow the security team to identify and permanently block these sophisticated attackers.
+
+
+## Page 4: ML Anomaly Detection (Unsupervised Learning)
+
+### 🎯 Objective
+To move beyond static rule-based thresholds and use Unsupervised Machine Learning to detect complex, multi-dimensional anomalies. This page uses an **Isolation Forest** model to score every minute based on 11 different features (traffic, latency, error rates, etc.) and compares it against the rule-based threat engine.
+
+### 🧠 Methodology & Engineering Solutions
+*   **Algorithm:** `IsolationForest` (from scikit-learn) with `RobustScaler` to handle extreme outliers without skewing the model.
+*   **Interactive Sensitivity (Contamination Rate):** Implemented an interactive Streamlit slider (1% to 15%). 
+    *   **At 2% (Strict):** Flags only 245 extreme anomalies.
+    *   **At 5% (Balanced):** Flags 613 anomalies.
+    *   **At 15% (Sensitive):** Flags 1,837 anomalies, catching even subtle multi-metric shifts.
+*   **Consensus Engine:** The application doesn't just trust the ML model blindly. It categorizes detections into:
+    *   `Both ML & Rules Flagged` (Highest priority)
+    *   `ML-Only Subtle Anomaly` (Complex patterns rules missed)
+    *   `Rule-Only High Threat` (Known signatures)
+
+### 📈 Key Findings & Chart Interpretations
+
+#### 1. ML Anomaly Score Timeline & Detected Outlier Minutes
+*   **What the Chart Shows:** A time-series plot of the ML Anomaly Score (0-100) with white markers indicating flagged anomalous minutes.
+*   **Interpretation:** The model detects massive, sustained anomalous behavior starting from **Nov 23, 2026**. Before this date, there are isolated spikes, but from Nov 23 onwards, the baseline itself has shifted, causing the ML model to flag a dense cluster of minutes. This perfectly aligns with the "step-up" in traffic seen on Page 3.
+
+#### 2. Rule Threat Score vs. ML Anomaly Score (Scatter Plot)
+*   **What the Chart Shows:** A comparative scatter plot to see where ML and Rules agree or disagree.
+*   **Interpretation:** 
+    *   There is a dense vertical band on the left (Rule Score ~0, ML Score ~100). These are **"ML-Only Subtle Anomalies"**. For example, a minute might have normal traffic and zero failed logins (so rules think it's safe), but the combination of a slight latency spike + a new country IP + a specific error code triggered the ML model.
+    *   The dots in the top-right corner represent **"Both ML & Rules Flagged"** (e.g., `2026-11-18 15:12` where both scores were above 95). These are confirmed, high-severity incidents.
+
+#### 3. Top 15 ML-Flagged Anomalous Minutes
+*   **What the Data Shows:** Look at the top row: `2026-11-19 11:33` has an ML score of 100, but a Rule score of 55.2. The underlying data shows 175 total events, a 23.4% failed login rate, and a 1.2x latency spike.
+*   **Interpretation:** Individually, none of these metrics are catastrophic (rules didn't trigger). But collectively, they represent a highly unusual state for that specific time, which the Isolation Forest caught.
+
+### 💡 Business Impact
+1.  **Zero-Day Attack Detection:** Rule-based systems fail against new attack types. The ML model learns the baseline of "normal" behavior, allowing it to detect novel, never-before-seen attack vectors.
+2.  **Reduced Analyst Fatigue:** By using the "Consensus" method, SOC analysts can focus only on the `Both ML & Rules` flagged minutes (27 minutes at 5% sensitivity) for critical intervention, reducing alert fatigue.
+
+---
+
+## 🌟 Bonus: Enterprise Application Features (AI & Automation)
+
+Beyond data visualization, the Streamlit application was built with an "Analyst-First" mindset, integrating AI and automation to save time.
+
+### 1. 🤖 AI-Powered Q&A and Summaries (Groq API)
+*   **Feature:** Users can ask natural language questions (e.g., *"Which IP looks riskiest right now?"*) in the sidebar.
+*   **Engineering:** Integrated the **Groq API** (`gpt-oss-120b` model) for ultra-fast inference. 
+*   **Graceful Degradation:** If the Groq API key is missing or the API fails, the application automatically falls back to a rule-based text generator, ensuring the dashboard never breaks.
+
+### 2. 📥 Automated PPTX Report Generation
+*   **Feature:** A one-click "Download PPTX Presentation" button.
+*   **Engineering:** Used `python-pptx` to programmatically generate a dark-themed PowerPoint presentation. It extracts the KPIs, the AI-generated summaries for all 4 pages, and formats them into a boardroom-ready deck. This saves a security analyst hours of manual reporting time.
+
+### 3. 🛡️ Data Resilience (Parquet Fallback)
+*   **Feature:** The dashboard never goes blank.
+*   **Engineering:** If the Snowflake connection fails (e.g., warehouse suspended or network error), the app seamlessly loads local `.parquet` backup files stored in the `data/secops_backup` directory and displays a warning: `Data Source: Parquet Backup (Offline)`.
+
+### 4. 🎨 Custom Dark-Mode Command Center UI
+*   **Feature:** A sleek, custom UI built with Streamlit and CSS injections.
+*   **Engineering:** Overcame Streamlit's default white-theme limitations by injecting custom CSS for metric cards, chart backgrounds, and scrollbars. The palette (Black `#000000` with Cyan `#38bdf8`) mimics a professional SOC (Security Operations Center) monitor.
+
+
+
