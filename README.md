@@ -1,5 +1,113 @@
-# Enterprise-kafka-datasecops-pipeline
+# Enterprise-Real-Time-SecOps-Data-Lakehouse-And-Threat-Intelligence-Plateform
 
+```mermaid
+flowchart TB
+
+    subgraph INGEST["1. REAL-TIME DATA GENERATION"]
+        A["Python SecOps Logs Producer"]
+        B["Synthetic Network Traffic"]
+        C["Attack Simulation<br/>Brute Force · Credential Stuffing"]
+        D[("SQLite Fallback Buffer")]
+        B --> A
+        C --> A
+        A -.-> D
+    end
+
+    subgraph STREAM["2. EVENT STREAMING"]
+        E[("Confluent Cloud Kafka<br/>secops_networks_logs")]
+        A --> E
+        D -.-> E
+    end
+
+    subgraph ORCH["3. DATA ORCHESTRATION"]
+        F["GitHub Actions<br/>30-Minute Schedule"]
+        G["Python Kafka Consumer"]
+        H["Micro-Batch Processing<br/>Up to 100K Records"]
+        I["Manual Offset Commit<br/>After Snowflake Transaction"]
+        E --> F --> G --> H --> I
+    end
+
+    subgraph WAREHOUSE["4. CLOUD DATA WAREHOUSE"]
+        J[("Snowflake")]
+        K[("SECOPS_DB")]
+        L[("RAW Schema<br/>JSON VARIANT")]
+        I --> J --> K --> L
+    end
+
+    subgraph TRANSFORM["5. ANALYTICS ENGINEERING · DBT CLOUD"]
+        M["STAGING<br/>stg_secops_network_logs"]
+        N["INTERMEDIATE<br/>Deduplication & Enrichment"]
+        O["MARTS / FEATURE STORE"]
+        P["Hourly Traffic Summary"]
+        Q["IP Threat Profile"]
+        R["Minute Anomaly Features"]
+
+        L --> M --> N --> O
+        O --> P
+        O --> Q
+        O --> R
+    end
+
+    subgraph INTELLIGENCE["6. SECURITY INTELLIGENCE & ML"]
+        S["Rule-Based Threat Engine"]
+        T["Isolation Forest<br/>Unsupervised ML"]
+        U["ML + Rules Consensus Engine"]
+        V["Threat Scores & Anomaly Classification"]
+
+        P --> S
+        Q --> S
+        R --> S
+        R --> T
+        S --> U
+        T --> U
+        U --> V
+    end
+
+    subgraph SOC["7. SOC COMMAND CENTER · STREAMLIT"]
+        W["Security Operations Dashboard"]
+        X["Hourly Traffic Monitoring"]
+        Y["IP Threat Intelligence"]
+        Z["Minute-Level Threat Detection"]
+        AA["ML Anomaly Detection"]
+        AB["Groq AI Security Assistant"]
+        AC["Automated PPTX Reports"]
+        AD[("Parquet Offline Fallback")]
+
+        V --> W
+        W --> X
+        W --> Y
+        W --> Z
+        W --> AA
+        W --> AB
+        W --> AC
+        W -.-> AD
+    end
+
+    subgraph INFRA["8. INFRASTRUCTURE AS CODE & CI/CD"]
+        AE["Terraform"]
+        AF["Terraform Cloud"]
+        AG["GitHub VCS Integration"]
+        AE --> AF
+        AG --> AF
+        AF -.-> J
+    end
+
+    classDef ingestion fill:#123B55,stroke:#21B5E8,color:#FFFFFF
+    classDef streaming fill:#164B69,stroke:#35C7EF,color:#FFFFFF
+    classDef warehouse fill:#254B72,stroke:#65A9E8,color:#FFFFFF
+    classDef transform fill:#28543F,stroke:#54C98B,color:#FFFFFF
+    classDef intelligence fill:#493B70,stroke:#A78BFA,color:#FFFFFF
+    classDef dashboard fill:#70451D,stroke:#F5B84B,color:#FFFFFF
+    classDef infra fill:#414B56,stroke:#AAB7C4,color:#FFFFFF
+
+    class A,B,C,D ingestion
+    class E,F,G,H,I streaming
+    class J,K,L warehouse
+    class M,N,O,P,Q,R transform
+    class S,T,U,V intelligence
+    class W,X,Y,Z,AA,AB,AC,AD dashboard
+    class AE,AF,AG infra
+```
 # 🛡️ SecOps Network Logs Producer
 
 A high-throughput, fault-tolerant Python producer script designed to simulate and stream real-time SecOps (Security Operations) network logs to Confluent Cloud Kafka. 
