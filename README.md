@@ -1,6 +1,7 @@
 # Enterprise-Real-Time-SecOps-Data-Lakehouse-And-Threat-Intelligence-Plateform
 
 ```mermaid
+
 flowchart TB
 
     subgraph INGEST["1. REAL-TIME DATA GENERATION"]
@@ -107,7 +108,9 @@ flowchart TB
     class S,T,U,V intelligence
     class W,X,Y,Z,AA,AB,AC,AD dashboard
     class AE,AF,AG infra
+
 ```
+
 # 🛡️ SecOps Network Logs Producer
 
 A high-throughput, fault-tolerant Python producer script designed to simulate and stream real-time SecOps (Security Operations) network logs to Confluent Cloud Kafka. 
